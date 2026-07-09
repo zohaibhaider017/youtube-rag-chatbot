@@ -66,6 +66,7 @@ You'll need a free Gemini API key from [aistudio.google.com/apikey](https://aist
 ## Known limitations
 
 - The video must have captions available (manual or auto-generated) — the app will show a clear error if not
+- **The public deployed demo runs on Webshare's free-tier proxy** (needed because YouTube blocks most cloud-hosting IPs from fetching transcripts directly). This free tier is a small pool shared by every Webshare free user, so it can get rate-limited by YouTube — the app automatically retries a few times, and usually recovers within a few minutes if it does happen. Video metadata (views, likes, title, etc.) isn't affected by this and works reliably regardless. **Running the app locally sidesteps this entirely** — no proxy is needed off cloud infrastructure, so it works every time.
 - Gemini's free tier has rate limits, so long transcripts (400+ chunks) can take several minutes to fully index
 - Answer quality depends on transcript quality — auto-generated captions occasionally contain errors
 - Metadata fetch depends on `yt-dlp` keeping pace with YouTube's page structure; if YouTube changes something, metadata fields may briefly return "Unknown" until `yt-dlp` is updated

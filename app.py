@@ -154,10 +154,33 @@ def get_proxy_config():
         return None
 
 
-def fetch_transcript(video_id: str, languages=("en",), proxy_config=None) -> str:
+def fetch_transcript(video_id: str, languages=("en",), proxy_config=None,
+                      max_retries=3, retry_wait=15, status_callback=None) -> str:
+    """Fetches the transcript, automatically retrying on 429 rate-limit errors
+    (common on Webshare's free proxy tier, since it's a small pool shared by
+    every free user). Retries are free — they just cost a bit of wait time —
+    so this squeezes as much reliability as possible out of a $0 setup."""
     ytt_api = YouTubeTranscriptApi(proxy_config=proxy_config) if proxy_config else YouTubeTranscriptApi()
-    fetched = ytt_api.fetch(video_id, languages=list(languages))
-    return " ".join(snippet.text for snippet in fetched)
+    last_error = None
+
+    for attempt in range(1, max_retries + 1):
+        try:
+            fetched = ytt_api.fetch(video_id, languages=list(languages))
+            return " ".join(snippet.text for snippet in fetched)
+        except (TranscriptsDisabled, NoTranscriptFound):
+            raise  # these aren't rate-limit issues — don't retry, fail immediately
+        except Exception as e:
+            if "429" in str(e) or "too many" in str(e).lower():
+                last_error = e
+                if attempt < max_retries:
+                    if status_callback:
+                        status_callback(f"Rate-limited (attempt {attempt}/{max_retries}) — "
+                                         f"waiting {retry_wait}s before retrying...")
+                    time.sleep(retry_wait)
+            else:
+                raise  # some other error — don't retry, surface it immediately
+
+    raise last_error
 
 
 def embed_chunks_with_backoff(chunks, embeddings, batch_size, pause_seconds, progress_bar, status_text):
@@ -325,7 +348,12 @@ if load_button:
                     st.caption("🔒 Routing transcript request through Webshare proxy")
                 else:
                     st.caption("⚠️ No proxy configured — fetching directly (no `webshare` secrets found)")
-                transcript = fetch_transcript(video_id, languages=languages, proxy_config=proxy_config)
+                retry_status = st.empty()
+                transcript = fetch_transcript(
+                    video_id, languages=languages, proxy_config=proxy_config,
+                    status_callback=lambda msg: retry_status.info(msg)
+                )
+                retry_status.empty()
 
             splitter = RecursiveCharacterTextSplitter(chunk_size=chunk_size, chunk_overlap=chunk_overlap)
             chunks = splitter.create_documents([transcript])
@@ -359,7 +387,12 @@ if load_button:
             st.error(f"No transcript found for language(s) {languages}. "
                      f"Check what languages this video actually has captions in.")
         except Exception as e:
-            if "RequestBlocked" in str(type(e).__name__) or "IpBlocked" in str(type(e).__name__) or "blocking requests from your IP" in str(e):
+            if "429" in str(e) or "too many" in str(e).lower():
+                st.error("This demo runs on a free-tier proxy pool, which is currently rate-limited "
+                         "by YouTube (shared across every free Webshare user, not just this app). "
+                         "Already retried a few times automatically — try again in a few minutes, "
+                         "or clone the repo and run it locally for guaranteed results (see README).")
+            elif "RequestBlocked" in str(type(e).__name__) or "IpBlocked" in str(type(e).__name__) or "blocking requests from your IP" in str(e):
                 st.error("YouTube is blocking this server's IP from fetching transcripts "
                          "(common on cloud hosting). This app needs a Webshare proxy configured "
                          "in secrets.toml to work reliably when deployed — see the README.")
@@ -372,6 +405,9 @@ if load_button:
 # ============================================================
 st.title("🎥 YouTube Video Chatbot")
 st.caption("Ask anything about the video's content or its metadata (views, likes, upload date, etc.)")
+st.info("ℹ️ This live demo runs on a free-tier proxy, which YouTube occasionally rate-limits "
+        "(video metadata still works reliably either way). If transcript loading fails, wait a "
+        "couple minutes and retry — or clone the repo and run it locally for guaranteed results.")
 
 if st.session_state.video_id:
     meta = st.session_state.metadata
