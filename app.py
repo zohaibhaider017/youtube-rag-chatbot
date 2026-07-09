@@ -321,6 +321,10 @@ if load_button:
 
             with st.spinner("Fetching transcript..."):
                 proxy_config = get_proxy_config()
+                if proxy_config:
+                    st.caption("🔒 Routing transcript request through Webshare proxy")
+                else:
+                    st.caption("⚠️ No proxy configured — fetching directly (no `webshare` secrets found)")
                 transcript = fetch_transcript(video_id, languages=languages, proxy_config=proxy_config)
 
             splitter = RecursiveCharacterTextSplitter(chunk_size=chunk_size, chunk_overlap=chunk_overlap)
